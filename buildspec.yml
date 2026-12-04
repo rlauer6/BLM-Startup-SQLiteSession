@@ -16,7 +16,7 @@ extra-files:
   - ChangeLog
   - share:
       - sqlite.xml
-      - create-session-table.sql
+      - share/create-session-table.sql
 provides:
   - BLM::Startup::SQLiteSession
 resources:

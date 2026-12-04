@@ -64,8 +64,6 @@ sub CONNECT {
 ########################################################################
   my ( $self, %args ) = @_;
 
-  $args{config}->{host} = q{};  # indicate we have no host
-
   $self->SUPER::CONNECT(%args);
 
   create_encrypt_function( $self->{dbh} );
@@ -73,29 +71,15 @@ sub CONNECT {
   return;
 }
 
-########################################################################
-sub LOGIN {
-########################################################################
-  my ( $self, %options ) = @_;
-
-  my ( $username, $password ) = @options{qw(username password)};
-
-  my $aref = $self->do_select( 'LOGIN', %options );
-
-  die sprintf $BAD_LOGIN, $options{username}
-    if !defined $aref;
-
-  my $encrypted_password  = $aref->[5];
-  my ($salt)              = substr $encrypted_password, 0, 8;
-  my $calculated_password = $salt . sha256_hex( $salt . $options{password} );
-
-  die sprintf $BAD_LOGIN, $options{username}
-    if $calculated_password ne $encrypted_password;
-
-  return $aref;
-}
-
-%BLM::Startup::SQLSession::SQL = (
+my %SQL = (
+  FETCH_EXPIRED_SESSIONS => {
+    sql => q{
+      select session
+      from %s
+      where expires <= datetime('now') and session is not null and session <> ''
+    },
+    args => [qw()]
+  },
   FETCH_LOGIN_SESSION => {
     sql => q{
       select username, firstname, lastname, email, prefs 
@@ -103,6 +87,15 @@ sub LOGIN {
       where login_cookie = ? 
     },
     args => ['login_id']
+  },
+  FETCH_LOGIN_SESSION_BY_USERNAME => {
+    sql => q{
+      select username, firstname, lastname, email, prefs, session, expires
+      from %s
+      where username = ? and session is not null and session <> ''
+        and expires > datetime('now')
+    },
+    args => [qw(username)]
   },
   FETCH_SESSION => {
     sql => q{
@@ -114,15 +107,15 @@ sub LOGIN {
   },
   KILL_SESSION => {
     sql => q{
-      delete
-      from %s 
-      where session = ?
+      update %s
+      set expires = datetime('now')
+      where session = ? and expires > datetime('now')
     },
-    args => ['session']
+    args => [qw(session)]
   },
   LOGIN => {
     sql => q{
-      select username, firstname, lastname, email, prefs, password 
+      select username, firstname, lastname, email, prefs, session, password
       from %s 
       where username = ?
     },
@@ -132,17 +125,17 @@ sub LOGIN {
     sql => q{
       update %s
       set expires = datetime('now')
-      where session = ?
+      where session = ? and expires > datetime('now')
     },
-    args => ['session']
+    args => [qw(session)]
   },
   LOGOUT_USER => {
     sql => q{
       update %s
       set expires = datetime('now')
-      where username = ? and session= ?
+      where username = ? and session = ? and expires > datetime('now')
     },
-    args => [ 'username', 'session' ]
+    args => [qw(username session)]
   },
   LOOKUP_USER => {
     sql => q{
@@ -152,35 +145,62 @@ sub LOGIN {
     },
     args => ['username']
   },
+  LOOKUP_USERS => {
+    sql => q{
+      select id, username, firstname, lastname, email, added, updated, expires
+      from %s
+      where username is not null and username <> ''
+    },
+    args => [qw()]
+  },
   REGISTER => {
     sql => q{
       insert into %s (username, password, firstname, lastname, email, added)
-      values (?, encrypt(?), ?, ?, ?, datetime('now'))
+      values (?, ?, ?, ?, ?, datetime('now'))
     },
     args => [qw{username password firstname lastname email}]
   },
   REMOVE_USER => {
     sql => q{
-      delete from %s 
-        where username = ? and
-        password = encrypt(?, substr(password, 1, 8))
+      delete from %s
+      where username = ? and password COLLATE BINARY = ?
     },
-    args => [qw{username password}]
+    args => [qw(username password)]
   },
   LOGIN_SESSION_CLEANUP => {
-    sql => q{ 
-      update %s set session = '', expires = datetime('now') 
-         where expires < datetime('now') and (username <> '' or username is not null)
-       },
-    args => []
+    sql => q{
+      update %s
+      set session = null
+      where expires <= datetime('now') and session is not null
+        and username <> '' and username is not null
+    },
+    args => [qw()]
+  },
+  LOGIN_SESSION_SANITIZE => {
+    sql => q{
+      update %s
+      set prefs = null, session = null
+      where expires <= datetime('now') and session is not null
+        and username <> '' and username is not null
+    },
+    args => [qw()]
   },
   SESSION_CLEANUP => {
     sql => q{
-      delete from %s 
-      where expires < datetime('now') and 
-      (username = '' or username is null)
+      delete from %s
+      where expires <= datetime('now')
+        and (username = '' or username is null)
     },
-    args => []
+    args => [qw()]
+  },
+  STORE_TEMP_LOGIN_SESSION => {
+    sql => q{
+      update %s
+      set session = ?, expires = datetime('now', '+' || ? || ' second'),
+          login_cookie = ''
+      where username = ?
+    },
+    args => [qw(session expires username)]
   },
   STORE_LOGIN_SESSION_BY_USERNAME => {
     sql => q{
@@ -205,18 +225,28 @@ sub LOGIN {
   },
   STORE_SESSION_UPDATE => {
     sql => q{
-      update %s set expires = datetime('now', '+' || ? || ' second'),
-      prefs = ?
-      where session = ?
+      update %s
+      set expires = datetime('now', '+' || ? || ' second'),
+          prefs = ?
+      where session = ? and expires > datetime('now')
     },
-    args => [qw{expires prefs session}]
+    args => [qw(expires prefs session)]
   },
+  UPGRADE_PASSWORD => {
+    sql => q{
+      update %s set password = ?
+      where username = ? and password COLLATE BINARY = ?
+    },
+    args => [qw(new_password username old_password)]
+  },
+
   UPDATE_LOGIN_PASSWORD => {
     sql => q{
-      update %s set password = encrypt(?)
-      where username = ? and session = ?
+      update %s
+      set password = ?
+      where username = ? and session = ? and expires > datetime('now')
     },
-    args => [qw{password username session}]
+    args => [qw(password username session)]
   },
   UPDATE_SESSION => {
     sql => q{
@@ -234,11 +264,19 @@ sub LOGIN {
   }
 );
 
+########################################################################
+sub sql_statements {
+########################################################################
+  return \%SQL;
+}
+
 1;
 
 __END__
 
 =pod
+
+=encoding utf8
 
 =head1 PUBLIC
 
@@ -277,13 +315,13 @@ path (typically F</var/www/bedrock/config.d/startup>):
 
 =item 3. Create a session table
 
- CREATE TABLE session
+ CREATE TABLE IF NOT EXISTS session
   (
    id           integer primary key autoincrement not null,
-   session      varchar(50)  not null default '',
+   session      varchar(50)  default null,
    login_cookie varchar(50)  not null default '',
    username     varchar(50)  not null default '',
-   password     varchar(30)  default null,
+   password     varchar(255) default null,
    firstname    varchar(30)  default null,
    lastname     varchar(50)  default null,
    email        varchar(100) default null,
@@ -293,7 +331,21 @@ path (typically F</var/www/bedrock/config.d/startup>):
    expires      datetime     default null
  );
 
- CREATE TRIGGER session_updates AFTER UPDATE ON session
+ CREATE UNIQUE INDEX IF NOT EXISTS session_session_uq
+   ON session (session);
+
+ CREATE UNIQUE INDEX IF NOT EXISTS session_username_uq
+   ON session (username)
+   WHERE username <> '';
+
+ CREATE UNIQUE INDEX IF NOT EXISTS session_login_cookie_uq
+   ON session (login_cookie)
+   WHERE login_cookie <> '';
+
+ CREATE INDEX IF NOT EXISTS session_expires_idx
+   ON session (expires);
+
+ CREATE TRIGGER IF NOT EXISTS session_updates AFTER UPDATE ON session
    BEGIN
      UPDATE session SET updated=CURRENT_TIMESTAMP where rowid=new.rowid;
    END;
@@ -301,12 +353,16 @@ path (typically F</var/www/bedrock/config.d/startup>):
  CREATE VIEW IF NOT EXISTS v_active_sessions AS
    SELECT id, session, username, expires
      FROM session
-     WHERE expires > time() AND username <> '';
- 
- CREATE VIEW IF NOT EXISTS v_expired_sesssion AS
+     WHERE expires > datetime('now') AND username <> '';
+
+ CREATE VIEW IF NOT EXISTS v_expired_sessions AS
    SELECT id, session, username, expires
      FROM session
-     WHERE expires < time();
+     WHERE expires <= datetime('now');
+
+The C<session> column must allow NULL. Existing databases created
+with a NOT NULL constraint must be migrated before using this version.
+Update the schema used by any database creation script as well.
 
 I<Note: You can also use the included C<bedrock-sqlite.pl> script.>
 
@@ -356,6 +412,6 @@ L<BLM::Startup::SessionManager>
 
 =head1 AUTHOR
 
-Rob Lauer - <bigfoot@cpan.org>
+Rob Lauer - <rlauer@treasurersbriefcase.com>
 
 =cut

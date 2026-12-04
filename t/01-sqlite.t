@@ -46,10 +46,22 @@ use lib qw(.);
 
 use Test::More;
 
+use English qw(-no_match_vars);
+
+BEGIN {
+  eval {
+    require Crypt::Argon2;
+    Crypt::Argon2->VERSION('0.031');
+  };
+
+  plan skip_all => 'Crypt::Argon2 >= 0.031 required'
+    if $EVAL_ERROR;
+}
+
 use Bedrock qw(slurp_file);
 
 use Bedrock::Handler qw(bind_module);
-use Bedrock::BedrockConfig;
+use Bedrock::Config;
 use Bedrock::Constants qw(:defaults :chars :booleans);
 use Bedrock::XML;
 use Cwd;
@@ -57,6 +69,7 @@ use Data::Dumper;
 use DBI;
 use English qw(-no_match_vars);
 use File::Temp qw(tempfile tempdir);
+use FindBin qw($Bin);
 
 use_ok('BLM::Startup::SQLiteSession');
 
@@ -84,25 +97,10 @@ sub create_session_table {
 ########################################################################
   my ($dbi) = @_;
 
-  my $sql = << 'END_OF_SQL';
-create table session
-  (
-   id           integer primary key autoincrement not null,
-   session      varchar(50)  not null default '',
-   login_cookie varchar(50)  not null default '',
-   username     varchar(50)  not null default '',
-   password     varchar(30)  default null,
-   firstname    varchar(30)  default null,
-   lastname     varchar(50)  default null,
-   email        varchar(100) default null,
-   prefs        text,
-   updated      timestamp    not null default current_timestamp,
-   added        datetime     default null,
-   expires      datetime     default null
- );
-END_OF_SQL
+  my $session  = bless {}, 'BLM::Startup::SQLiteSession';
+  my $ddl_file = sprintf '%s/../share/create-session-table.sql', $Bin;
 
-  return $dbi->do($sql);
+  return $session->create_schema( $dbi, $ddl_file );
 }
 
 my $module_config = get_module_config;
@@ -128,13 +126,7 @@ subtest 'bind module' => sub {
   ok( !$EVAL_ERROR, 'create session table' )
     or BAIL_OUT($EVAL_ERROR);
 
-  $session = eval {
-    return bind_module(
-      context => $ctx,
-      config  => $module_config,
-      module  => 'BLM::Startup::SQLiteSession'
-    );
-  };
+  $session = eval { return bind_module( context => $ctx, config => $module_config, module => 'BLM::Startup::SQLiteSession' ); };
 
   ok( !$EVAL_ERROR, 'bound module' )
     or BAIL_OUT($EVAL_ERROR);
@@ -209,24 +201,22 @@ subtest 'save' => sub {
 ########################################################################
   $ENV{session} = $session_id;
 
-  $session = eval {
-    return bind_module(
-      context => $ctx,
-      config  => $module_config,
-      module  => 'BLM::Startup::SQLiteSession'
-    );
-  };
+  $session = eval { return bind_module( context => $ctx, config => $module_config, module => 'BLM::Startup::SQLiteSession' ); };
 
   is( $session->{foo}, 'bar', 'session saved' )
-    or diag( Dumper( [$session] ) );
+    or diag(
+    Dumper(
+      [ session => $session,
+        error   => $EVAL_ERROR
+      ]
+    )
+    );
 };
 
 ########################################################################
 subtest 'register' => sub {
 ########################################################################
-  my $rc = eval {
-    return $session->register( 'fflintstone', 'W1lma', 'Fred', 'Flintstone', 'fflintstone@openbedrock.net' );
-  };
+  my $rc = eval { return $session->register( 'fflintstone', 'W1lma', 'Fred', 'Flintstone', 'fflintstone@openbedrock.net' ); };
 
   if ( !$rc || $EVAL_ERROR ) {
     if ( $EVAL_ERROR =~ /username\sexists/xsm ) {

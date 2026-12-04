@@ -8,6 +8,7 @@ use strict;
 use warnings;
 
 use BLM::Startup::SQLiteSession qw(create_encrypt_function);
+use Bedrock::Password;
 use CLI::Simple::Constants qw(:booleans);
 use Carp;
 use DBI;
@@ -128,14 +129,16 @@ sub cmd_create_user {
   return
     if !$user || !$password;
 
+  my $password_hash = Bedrock::Password->hash_password($password);
+
   my $sql = <<'END_OF_SQL';
 INSERT INTO session 
 (username, password, firstname, lastname, email)
   VALUES
-( ?, encrypt(?), ?, ?, ? )
+( ?, ?, ?, ?, ? )
 END_OF_SQL
 
-  my @bind_args = ( $user, $password, $self->get_firstname, $self->get_lastname, $self->get_email );
+  my @bind_args = ( $user, $password_hash, $self->get_firstname, $self->get_lastname, $self->get_email );
 
   eval { return $dbi->prepare($sql)->execute(@bind_args); };
 
@@ -147,7 +150,7 @@ END_OF_SQL
     my $update_sql = <<'END_OF_SQL';
 UPDATE session 
   SET username = ?,
-      password = encrypt(?),
+      password = ?,
       firstname = ?,
       lastname = ?,
       email = ?

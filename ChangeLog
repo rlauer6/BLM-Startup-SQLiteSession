@@ -1,3 +1,61 @@
+Thu Dec  3 17:54:27 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.0.5]:
+	* VERSION: bump
+	* README.md: generated
+	* extra-files: generated
+	* buildspec.yml: move create-session-table.sql to share/
+	* share/create-session-table.sql
+	- moved from distribution root
+	- allow NULL session identifiers
+	- increase password column length for modern hashes
+	- add unique indexes for session, username and login_cookie
+	- add index on expires
+	- correct expiration comparisons in convenience views
+	- correct expired sessions view name
+	* bin/bedrock-sqlite.pl
+	(cmd_create_user)
+	- use Bedrock::Password to hash passwords on insert and update
+	- remove dependency on SQLite encrypt() function
+	* lib/BLM/Startup/SQLiteSession.pm.in
+	- update POD to reflect current schema
+	(CONNECT): remove SQLite-specific host workaround
+	(LOGIN): remove override; inherit shared implementation
+	(%SQL): replace modifications to parent SQL hash with local SQL definitions
+	(FETCH_EXPIRED_SESSIONS): new
+	(FETCH_LOGIN_SESSION_BY_USERNAME): new
+	(KILL_SESSION): expire session rather than delete row
+	(LOGIN): include session and password in result
+	(LOGOUT_ANON): expire only active sessions
+	(LOGOUT_USER): expire only active sessions
+	(LOOKUP_USERS): new; exclude password and session credentials
+	(REGISTER): remove legacy encrypt() call
+	(REMOVE_USER): compare stored password hash exactly
+	(LOGIN_SESSION_CLEANUP): clear expired session identifiers using NULL
+	(LOGIN_SESSION_SANITIZE): new
+	(SESSION_CLEANUP): remove only expired anonymous sessions
+	(STORE_SESSION_UPDATE): prevent updates to expired sessions
+	(STORE_TEMP_LOGIN_SESSION): new
+	(UPGRADE_PASSWORD): new; replace hash only when old hash matches
+	(UPDATE_LOGIN_PASSWORD)
+	- remove legacy encrypt() call
+	- require an active session
+	(sql_statements): new; return local SQL definitions
+	* provides: removed from source control
+	* t/01-sqlite.t
+	- require Crypt::Argon2 >= 0.031 for password tests
+	- use Bedrock::Config
+	- improve failure diagnostics
+	- use SQLSession::create_schema() with canonical DDL
+	* t/session-lifecycle.t: new
+	- test session invalidation, cleanup and temporary sessions
+	* t/session-password-change.t: new
+	- test inherited password updates and failure handling
+	* t/session-register.t: new
+	- test registration with modern password hashes
+	* t/session-remove-user.t: new
+	- test removal using legacy and modern password hashes
+
 Tue Feb  3 16:37:42 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.0.4]:

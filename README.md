@@ -33,13 +33,13 @@ path (typically `/var/www/bedrock/config.d/startup`):
 
 - 3. Create a session table
 
-        CREATE TABLE session
+        CREATE TABLE IF NOT EXISTS session
          (
           id           integer primary key autoincrement not null,
-          session      varchar(50)  not null default '',
+          session      varchar(50)  default null,
           login_cookie varchar(50)  not null default '',
           username     varchar(50)  not null default '',
-          password     varchar(30)  default null,
+          password     varchar(255) default null,
           firstname    varchar(30)  default null,
           lastname     varchar(50)  default null,
           email        varchar(100) default null,
@@ -49,10 +49,38 @@ path (typically `/var/www/bedrock/config.d/startup`):
           expires      datetime     default null
         );
 
-         CREATE TRIGGER session_updates AFTER UPDATE ON session
-           BEGIN
-             UPDATE session SET updated=CURRENT_TIMESTAMP where rowid=new.rowid;
-           END;
+        CREATE UNIQUE INDEX IF NOT EXISTS session_session_uq
+          ON session (session);
+
+        CREATE UNIQUE INDEX IF NOT EXISTS session_username_uq
+          ON session (username)
+          WHERE username <> '';
+
+        CREATE UNIQUE INDEX IF NOT EXISTS session_login_cookie_uq
+          ON session (login_cookie)
+          WHERE login_cookie <> '';
+
+        CREATE INDEX IF NOT EXISTS session_expires_idx
+          ON session (expires);
+
+        CREATE TRIGGER IF NOT EXISTS session_updates AFTER UPDATE ON session
+          BEGIN
+            UPDATE session SET updated=CURRENT_TIMESTAMP where rowid=new.rowid;
+          END;
+
+        CREATE VIEW IF NOT EXISTS v_active_sessions AS
+          SELECT id, session, username, expires
+            FROM session
+            WHERE expires > datetime('now') AND username <> '';
+
+        CREATE VIEW IF NOT EXISTS v_expired_sessions AS
+          SELECT id, session, username, expires
+            FROM session
+            WHERE expires <= datetime('now');
+
+    The `session` column must allow NULL. Existing databases created
+    with a NOT NULL constraint must be migrated before using this version.
+    Update the schema used by any database creation script as well.
 
     _Note: You can also use the included `bedrock-sqlite.pl` script._
 
@@ -94,4 +122,4 @@ rely on a database server to provide session manager.
 
 # AUTHOR
 
-Rob Lauer - <bigfoot@cpan.org>
+Rob Lauer - <rlauer@treasurersbriefcase.com>
