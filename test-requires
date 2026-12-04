@@ -1,2 +1,4 @@
-Test::More
-JSON
+BLM::Startup::SQLSession undef
+Bedrock 3.9.9
+DBI 1.656
+parent 0.241

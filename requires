@@ -1,7 +1,3 @@
-POSIX
-Bedrock
-CLI::Simple
-Digest::SHA
-DBI
-Pod::Usage
-File::ShareDir
+BLM::Startup::SQLSession 0
+Bedrock::Logger 3.9.9
+Role::Tiny::With 2.002005

@@ -1,3 +1,10 @@
+# Table of Contents
+
+* [PUBLIC](#public)
+* [SYNOPSIS](#synopsis)
+* [DESCRIPTION](#description)
+* [SEE ALSO](#see-also)
+* [AUTHOR](#author)
 # PUBLIC
 
 BLM::Startup::SQLiteSession - Bedrock sessions using SQLite
